@@ -1,0 +1,96 @@
+import { useEffect, useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import type { Session } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
+
+type Profile = { nickname: string; home_area: string | null; trust_level: string };
+
+export default function Home({ session }: { session: Session }) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [nickname, setNickname] = useState('');
+  const [area, setArea] = useState('Savar');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    supabase
+      .from('profiles')
+      .select('nickname, home_area, trust_level')
+      .eq('id', session.user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (error) setMessage(error.message);
+        else setProfile(data);
+        setLoading(false);
+      });
+  }, [session.user.id]);
+
+  async function save() {
+    const name = nickname.trim();
+    if (name.length < 3 || name.length > 30) {
+      setMessage('Nickname must be 3 to 30 characters.');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    const { error } = await supabase.from('profiles').insert({
+      id: session.user.id,
+      nickname: name,
+      home_area: area.trim() || null,
+    });
+    setBusy(false);
+    if (error) setMessage(error.message);
+    else setProfile({ nickname: name, home_area: area.trim() || null, trust_level: 'newcomer' });
+  }
+
+  const button = {
+    backgroundColor: '#0B7A4B',
+    padding: 14,
+    borderRadius: 12,
+    alignItems: 'center' as const,
+    opacity: busy ? 0.6 : 1,
+  };
+  const input = {
+    borderWidth: 1,
+    borderColor: '#DCE2DD',
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 18,
+  };
+
+  if (loading) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
+        <Text>Loading...</Text>
+      </View>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 16 }}>
+        <Text style={{ fontSize: 24, fontWeight: '700' }}>Choose a nickname</Text>
+        <Text>This is the name other people see. Your phone number stays private.</Text>
+        <TextInput style={input} value={nickname} onChangeText={setNickname} placeholder="Nickname" autoCapitalize="none" />
+        <Text>Home area</Text>
+        <TextInput style={input} value={area} onChangeText={setArea} placeholder="Savar" />
+        <Pressable style={button} disabled={busy} onPress={save}>
+          <Text style={{ color: '#fff', fontWeight: '600' }}>Continue</Text>
+        </Pressable>
+        {message ? <Text style={{ color: '#B91C1C' }}>{message}</Text> : null}
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 12 }}>
+      <Text style={{ fontSize: 24, fontWeight: '700' }}>Hello, {profile.nickname}</Text>
+      <Text>Area: {profile.home_area ?? 'not set'}</Text>
+      <Text>Trust level: {profile.trust_level}</Text>
+      <Pressable style={button} onPress={() => supabase.auth.signOut()}>
+        <Text style={{ color: '#fff', fontWeight: '600' }}>Sign out</Text>
+      </Pressable>
+    </View>
+  );
+}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import Home from '../components/Home';
 
 // Turns 01700000001 into +8801700000001
 function toE164(input: string) {
@@ -61,17 +62,7 @@ export default function Index() {
     fontSize: 18,
   };
 
-  if (session) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 16 }}>
-        <Text style={{ fontSize: 20, fontWeight: '600' }}>Signed in</Text>
-        <Text>Phone: {session.user.phone}</Text>
-        <Pressable style={button} onPress={() => supabase.auth.signOut()}>
-          <Text style={{ color: '#fff', fontWeight: '600' }}>Sign out</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  if (session) return <Home session={session} />;
 
   return (
     <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 16 }}>
