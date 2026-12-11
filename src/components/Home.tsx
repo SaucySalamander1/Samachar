@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import NewPost from './NewPost';
+import Feed from './Feed';
 
 type Profile = { nickname: string; home_area: string | null; trust_level: string };
 
@@ -12,6 +14,7 @@ export default function Home({ session }: { session: Session }) {
   const [area, setArea] = useState('Savar');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showPost, setShowPost] = useState(false);
 
   useEffect(() => {
     supabase
@@ -83,14 +86,33 @@ export default function Home({ session }: { session: Session }) {
     );
   }
 
+  if (showPost) {
+    return (
+      <NewPost
+        userId={session.user.id}
+        areaLabel={profile.home_area}
+        onDone={() => setShowPost(false)}
+      />
+    );
+  }
+
   return (
-    <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 12 }}>
-      <Text style={{ fontSize: 24, fontWeight: '700' }}>Hello, {profile.nickname}</Text>
-      <Text>Area: {profile.home_area ?? 'not set'}</Text>
-      <Text>Trust level: {profile.trust_level}</Text>
-      <Pressable style={button} onPress={() => supabase.auth.signOut()}>
-        <Text style={{ color: '#fff', fontWeight: '600' }}>Sign out</Text>
+    <View style={{ flex: 1, paddingTop: 60, paddingHorizontal: 20, gap: 12 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <View>
+          <Text style={{ fontSize: 22, fontWeight: '700' }}>Hello, {profile.nickname}</Text>
+          <Text style={{ color: '#55625A' }}>
+            {profile.home_area ?? 'No area'} · {profile.trust_level}
+          </Text>
+        </View>
+        <Pressable onPress={() => supabase.auth.signOut()}>
+          <Text style={{ color: '#0B5C39', fontWeight: '600' }}>Sign out</Text>
+        </Pressable>
+      </View>
+      <Pressable style={button} onPress={() => setShowPost(true)}>
+        <Text style={{ color: '#fff', fontWeight: '600' }}>New post</Text>
       </Pressable>
+      <Feed />
     </View>
   );
 }
