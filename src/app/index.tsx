@@ -1,98 +1,114 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useEffect, useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import type { Session } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+// Turns 01700000001 into +8801700000001
+function toE164(input: string) {
+  const digits = input.replace(/\D/g, '');
+  if (digits.startsWith('880')) return '+' + digits;
+  if (digits.startsWith('0')) return '+880' + digits.slice(1);
+  return '+880' + digits;
+}
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
+export default function Index() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [phone, setPhone] = useState('');
+  const [code, setCode] = useState('');
+  const [step, setStep] = useState<'phone' | 'code'>('phone');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  async function sendCode() {
+    setBusy(true);
+    setMessage('');
+    const { error } = await supabase.auth.signInWithOtp({ phone: toE164(phone) });
+    setBusy(false);
+    if (error) setMessage(error.message);
+    else setStep('code');
   }
-  if (Device.isDevice) {
+
+  async function verify() {
+    setBusy(true);
+    setMessage('');
+    const { error } = await supabase.auth.verifyOtp({
+      phone: toE164(phone),
+      token: code,
+      type: 'sms',
+    });
+    setBusy(false);
+    if (error) setMessage(error.message);
+  }
+
+  const button = {
+    backgroundColor: '#0B7A4B',
+    padding: 14,
+    borderRadius: 12,
+    alignItems: 'center' as const,
+    opacity: busy ? 0.6 : 1,
+  };
+  const input = {
+    borderWidth: 1,
+    borderColor: '#DCE2DD',
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 18,
+  };
+
+  if (session) {
     return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 16 }}>
+        <Text style={{ fontSize: 20, fontWeight: '600' }}>Signed in</Text>
+        <Text>Phone: {session.user.phone}</Text>
+        <Pressable style={button} onPress={() => supabase.auth.signOut()}>
+          <Text style={{ color: '#fff', fontWeight: '600' }}>Sign out</Text>
+        </Pressable>
+      </View>
     );
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+    <View style={{ flex: 1, justifyContent: 'center', padding: 24, gap: 16 }}>
+      <Text style={{ fontSize: 24, fontWeight: '700' }}>Samachar</Text>
+      <Text>
+        {step === 'phone'
+          ? 'Enter your mobile number'
+          : 'Enter the 6-digit code'}
+      </Text>
+      {step === 'phone' ? (
+        <TextInput
+          style={input}
+          value={phone}
+          onChangeText={setPhone}
+          placeholder="01XXXXXXXXX"
+          keyboardType="phone-pad"
+        />
+      ) : (
+        <TextInput
+          style={input}
+          value={code}
+          onChangeText={setCode}
+          placeholder="123456"
+          keyboardType="number-pad"
+          maxLength={6}
+        />
+      )}
+      <Pressable
+        style={button}
+        disabled={busy}
+        onPress={step === 'phone' ? sendCode : verify}
+      >
+        <Text style={{ color: '#fff', fontWeight: '600' }}>
+          {step === 'phone' ? 'Send code' : 'Verify'}
+        </Text>
+      </Pressable>
+      {message ? <Text style={{ color: '#B91C1C' }}>{message}</Text> : null}
+    </View>
   );
 }
-
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
-});
