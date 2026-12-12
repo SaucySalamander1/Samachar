@@ -17,10 +17,13 @@ import { CONFIRMABLE, Post, TYPE_LABEL, dist, timeAgo } from '../lib/posts';
 
 type Comment = {
   id: string;
+  parent_id: string | null;
   body: string;
   created_at: string;
   nickname: string;
   is_mine: boolean;
+  like_count: number;
+  liked_by_me: boolean;
 };
 type Stats = { like_count: number; comment_count: number; liked_by_me: boolean };
 
@@ -31,6 +34,7 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
   const [stats, setStats] = useState<Stats>({ like_count: 0, comment_count: 0, liked_by_me: false });
   const [comments, setComments] = useState<Comment[]>([]);
   const [draft, setDraft] = useState('');
+  const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [sending, setSending] = useState(false);
   const [commentError, setCommentError] = useState('');
   const inputRef = useRef<TextInput>(null);
@@ -42,7 +46,8 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
     ]);
     const row = Array.isArray(s.data) ? s.data[0] : s.data;
     if (row) setStats(row as Stats);
-    if (!c.error) setComments((c.data ?? []) as Comment[]);
+    if (c.error) setCommentError(c.error.message);
+    else setComments((c.data ?? []) as Comment[]);
   }, [post.id]);
 
   useEffect(() => {
@@ -111,18 +116,46 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
     }
   }
 
+  async function toggleCommentLike(c: Comment) {
+    const was = c.liked_by_me;
+    const base = c.like_count;
+    const patch = (liked: boolean, count: number) =>
+      setComments((cs) =>
+        cs.map((x) => (x.id === c.id ? { ...x, liked_by_me: liked, like_count: count } : x))
+      );
+    patch(!was, base + (was ? -1 : 1));
+    const { data, error } = await supabase.rpc('toggle_comment_like', { p_comment_id: c.id });
+    if (error) {
+      patch(was, base);
+      setCommentError(error.message);
+      return;
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    if (row) patch(row.liked, row.like_count);
+  }
+
+  function startReply(c: Comment) {
+    setReplyTo(c);
+    inputRef.current?.focus();
+  }
+
   async function sendComment() {
     const text = draft.trim();
     if (!text) return;
     setSending(true);
     setCommentError('');
-    const { error } = await supabase.rpc('add_comment', { p_post_id: post.id, p_body: text });
+    const { error } = await supabase.rpc('add_comment', {
+      p_post_id: post.id,
+      p_body: text,
+      p_parent_id: replyTo ? replyTo.id : null,
+    });
     setSending(false);
     if (error) {
       setCommentError(error.message);
       return;
     }
     setDraft('');
+    setReplyTo(null);
     await loadExtras();
   }
 
@@ -132,11 +165,54 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
   const likeWord = stats.like_count === 1 ? 'like' : 'likes';
   const commentWord = stats.comment_count === 1 ? 'comment' : 'comments';
 
+  const topLevel = comments.filter((c) => !c.parent_id);
+  const repliesOf = (id: string) => comments.filter((c) => c.parent_id === id);
+
   const actionButton = {
     flex: 1,
     paddingVertical: 12,
     alignItems: 'center' as const,
   };
+
+  const renderComment = (c: Comment, isReply: boolean) => (
+    <View key={c.id} style={{ flexDirection: 'row', gap: 10, marginLeft: isReply ? 42 : 0 }}>
+      <View
+        style={{
+          width: isReply ? 26 : 32,
+          height: isReply ? 26 : 32,
+          borderRadius: 16,
+          backgroundColor: '#ECEEEC',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Text style={{ fontWeight: '700', color: '#44514A', fontSize: isReply ? 12 : 14 }}>
+          {c.nickname.charAt(0).toUpperCase()}
+        </Text>
+      </View>
+      <View style={{ flex: 1, gap: 4 }}>
+        <View style={{ backgroundColor: '#F6F7F4', borderRadius: 12, padding: 10, gap: 2 }}>
+          <Text style={{ fontSize: 13, fontWeight: '700' }}>
+            {c.nickname}
+            {c.is_mine ? ' (you)' : ''}
+          </Text>
+          <Text style={{ fontSize: 15, lineHeight: 21 }}>{c.body}</Text>
+          <Text style={{ fontSize: 11, color: '#55625A' }}>{timeAgo(c.created_at)}</Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 18, paddingLeft: 4 }}>
+          <Pressable onPress={() => toggleCommentLike(c)}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: c.liked_by_me ? '#0B7A4B' : '#55625A' }}>
+              {c.liked_by_me ? 'Liked' : 'Like'}
+              {c.like_count > 0 ? ` (${c.like_count})` : ''}
+            </Text>
+          </Pressable>
+          <Pressable onPress={() => startReply(c)}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: '#55625A' }}>Reply</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
 
   return (
     <KeyboardAvoidingView
@@ -267,45 +343,44 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
           </Pressable>
         </View>
 
-        <View style={{ gap: 12 }}>
-          {comments.length === 0 ? (
+        <View style={{ gap: 14 }}>
+          {topLevel.length === 0 ? (
             <Text style={{ color: '#55625A' }}>No comments yet. Be the first.</Text>
           ) : (
-            comments.map((c) => (
-              <View key={c.id} style={{ flexDirection: 'row', gap: 10 }}>
-                <View
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 16,
-                    backgroundColor: '#ECEEEC',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={{ fontWeight: '700', color: '#44514A' }}>
-                    {c.nickname.charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-                <View style={{ flex: 1, backgroundColor: '#F6F7F4', borderRadius: 12, padding: 10, gap: 2 }}>
-                  <Text style={{ fontSize: 13, fontWeight: '700' }}>
-                    {c.nickname}
-                    {c.is_mine ? ' (you)' : ''}
-                  </Text>
-                  <Text style={{ fontSize: 15, lineHeight: 21 }}>{c.body}</Text>
-                  <Text style={{ fontSize: 11, color: '#55625A' }}>{timeAgo(c.created_at)}</Text>
-                </View>
+            topLevel.map((c) => (
+              <View key={c.id} style={{ gap: 8 }}>
+                {renderComment(c, false)}
+                {repliesOf(c.id).map((r) => renderComment(r, true))}
               </View>
             ))
           )}
         </View>
+
+        {replyTo ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              backgroundColor: '#E3EFE8',
+              borderRadius: 10,
+              paddingVertical: 8,
+              paddingHorizontal: 12,
+            }}
+          >
+            <Text style={{ color: '#0B5C39', fontWeight: '600' }}>Replying to {replyTo.nickname}</Text>
+            <Pressable onPress={() => setReplyTo(null)}>
+              <Text style={{ color: '#0B5C39', fontWeight: '700' }}>Cancel</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <TextInput
             ref={inputRef}
             value={draft}
             onChangeText={setDraft}
-            placeholder="Write a comment"
+            placeholder={replyTo ? 'Write a reply' : 'Write a comment'}
             maxLength={500}
             style={{
               flex: 1,
