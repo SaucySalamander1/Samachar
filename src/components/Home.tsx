@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { Post } from '../lib/posts';
 import NewPost from './NewPost';
 import Feed from './Feed';
+import PostDetail from './PostDetail';
 
 type Profile = { nickname: string; home_area: string | null; trust_level: string };
 
@@ -15,6 +17,7 @@ export default function Home({ session }: { session: Session }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPost, setShowPost] = useState(false);
+  const [openPost, setOpenPost] = useState<Post | null>(null);
 
   useEffect(() => {
     supabase
@@ -96,6 +99,10 @@ export default function Home({ session }: { session: Session }) {
     );
   }
 
+  if (openPost) {
+    return <PostDetail post={openPost} onBack={() => setOpenPost(null)} />;
+  }
+
   return (
     <View style={{ flex: 1, paddingTop: 60, paddingHorizontal: 20, gap: 12 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -112,7 +119,7 @@ export default function Home({ session }: { session: Session }) {
       <Pressable style={button} onPress={() => setShowPost(true)}>
         <Text style={{ color: '#fff', fontWeight: '600' }}>New post</Text>
       </Pressable>
-      <Feed />
+      <Feed onOpen={setOpenPost} />
     </View>
   );
 }
