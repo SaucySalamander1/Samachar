@@ -9,6 +9,9 @@ export type Post = {
   author_nickname: string | null;
   media_path: string | null;
   media_url?: string | null;
+  like_count?: number;
+  comment_count?: number;
+  liked_by_me?: boolean;
 };
 
 export const TYPE_LABEL: Record<string, string> = {
