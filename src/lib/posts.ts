@@ -12,6 +12,10 @@ export type Post = {
   like_count?: number;
   comment_count?: number;
   liked_by_me?: boolean;
+  job_title?: string | null;
+  job_pay?: string | null;
+  job_apply?: string | null;
+  job_kind?: string | null;
 };
 
 export const TYPE_LABEL: Record<string, string> = {
@@ -20,6 +24,13 @@ export const TYPE_LABEL: Record<string, string> = {
   opportunity: 'Jobs',
   social_work: 'Social work',
   civic_issue: 'Civic issue',
+};
+
+export const JOB_KIND_LABEL: Record<string, string> = {
+  full_time: 'Full-time',
+  part_time: 'Part-time',
+  one_day: 'One day',
+  volunteer: 'Volunteer',
 };
 
 // Only these post types can be confirmed with "I see this too".

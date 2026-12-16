@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Image,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -27,6 +29,15 @@ type Comment = {
 };
 type Stats = { like_count: number; comment_count: number; liked_by_me: boolean };
 
+const REASONS = [
+  { key: 'hate_or_abuse', label: 'Hate or abuse' },
+  { key: 'false_or_rumour', label: 'False or a rumour' },
+  { key: 'scam', label: 'Scam or asks for money' },
+  { key: 'naming_or_accusing', label: 'Names or accuses someone' },
+  { key: 'private_or_unsafe', label: 'Private details or unsafe' },
+  { key: 'other', label: 'Something else' },
+];
+
 export default function PostDetail({ post, onBack }: { post: Post; onBack: () => void }) {
   const [status, setStatus] = useState(post.status);
   const [note, setNote] = useState('');
@@ -37,6 +48,8 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [sending, setSending] = useState(false);
   const [commentError, setCommentError] = useState('');
+  const [reportTarget, setReportTarget] = useState<{ type: 'post' | 'comment'; id: string } | null>(null);
+  const [reporting, setReporting] = useState(false);
   const inputRef = useRef<TextInput>(null);
 
   const loadExtras = useCallback(async () => {
@@ -134,6 +147,40 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
     if (row) patch(row.liked, row.like_count);
   }
 
+  async function sendReport(reason: string) {
+    if (!reportTarget) return;
+    const target = reportTarget;
+    setReporting(true);
+    const { data, error } = await supabase.rpc('report_content', {
+      p_type: target.type,
+      p_id: target.id,
+      p_reason: reason,
+    });
+    setReporting(false);
+    setReportTarget(null);
+    if (error) {
+      Alert.alert('Could not report', error.message);
+      return;
+    }
+    if (data === 'hidden') {
+      if (target.type === 'post') {
+        Alert.alert(
+          'Thanks',
+          'Enough people reported this post, so it is hidden while a moderator reviews it.',
+          [{ text: 'OK', onPress: onBack }]
+        );
+      } else {
+        Alert.alert(
+          'Thanks',
+          'Enough people reported this comment, so it is hidden while a moderator reviews it.'
+        );
+        loadExtras();
+      }
+    } else {
+      Alert.alert('Thanks', 'Your report was sent. It stays private.');
+    }
+  }
+
   function startReply(c: Comment) {
     setReplyTo(c);
     inputRef.current?.focus();
@@ -209,6 +256,11 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
           <Pressable onPress={() => startReply(c)}>
             <Text style={{ fontSize: 13, fontWeight: '600', color: '#55625A' }}>Reply</Text>
           </Pressable>
+          {!c.is_mine ? (
+            <Pressable onPress={() => setReportTarget({ type: 'comment', id: c.id })}>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: '#55625A' }}>Report</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </View>
@@ -240,7 +292,7 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
           >
             <Text style={{ fontSize: 18, fontWeight: '700', color: '#0B5C39' }}>{initial}</Text>
           </View>
-          <View style={{ gap: 2 }}>
+          <View style={{ gap: 2, flex: 1 }}>
             <Text style={{ fontSize: 16, fontWeight: '700' }}>{name}</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               {post.area_label ? (
@@ -250,6 +302,9 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
               <Text style={{ fontSize: 12, color: '#55625A' }}>{dist(post.distance_m)}</Text>
             </View>
           </View>
+          <Pressable onPress={() => setReportTarget({ type: 'post', id: post.id })}>
+            <Text style={{ fontSize: 13, fontWeight: '600', color: '#55625A' }}>Report</Text>
+          </Pressable>
         </View>
 
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -407,6 +462,52 @@ export default function PostDetail({ post, onBack }: { post: Post; onBack: () =>
         </View>
         {commentError ? <Text style={{ color: '#B91C1C' }}>{commentError}</Text> : null}
       </ScrollView>
+
+      <Modal
+        visible={!!reportTarget}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setReportTarget(null)}
+      >
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' }}>
+          <View
+            style={{
+              backgroundColor: '#fff',
+              borderTopLeftRadius: 20,
+              borderTopRightRadius: 20,
+              padding: 20,
+              paddingBottom: 32,
+              gap: 8,
+            }}
+          >
+            <Text style={{ fontSize: 18, fontWeight: '700' }}>
+              Report this {reportTarget?.type === 'comment' ? 'comment' : 'post'}
+            </Text>
+            <Text style={{ color: '#55625A', marginBottom: 4 }}>
+              Why are you reporting it? Your report is private.
+            </Text>
+            {REASONS.map((r) => (
+              <Pressable
+                key={r.key}
+                disabled={reporting}
+                onPress={() => sendReport(r.key)}
+                style={{
+                  padding: 14,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: '#DCE2DD',
+                  opacity: reporting ? 0.6 : 1,
+                }}
+              >
+                <Text style={{ fontWeight: '600', fontSize: 16 }}>{r.label}</Text>
+              </Pressable>
+            ))}
+            <Pressable onPress={() => setReportTarget(null)} style={{ alignItems: 'center', padding: 10 }}>
+              <Text style={{ color: '#0B5C39', fontWeight: '600', fontSize: 16 }}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }

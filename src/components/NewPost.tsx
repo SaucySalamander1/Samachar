@@ -5,14 +5,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { decode } from 'base64-arraybuffer';
 import { supabase } from '../lib/supabase';
-
-const TYPES = [
-  { key: 'emergency', label: 'Emergency' },
-  { key: 'help_needed', label: 'Help needed' },
-  { key: 'opportunity', label: 'Jobs' },
-  { key: 'social_work', label: 'Social work' },
-  { key: 'civic_issue', label: 'Civic issue' },
-];
+import { JOB_KIND_LABEL } from '../lib/posts';
+import { Section } from '../lib/sections';
 
 // These types need a photo taken right now, not one from the gallery.
 const LIVE_ONLY = ['emergency', 'civic_issue'];
@@ -48,21 +42,29 @@ async function uploadPhoto(asset: ImagePicker.ImagePickerAsset) {
 export default function NewPost({
   userId,
   areaLabel,
+  section,
   onDone,
 }: {
   userId: string;
   areaLabel: string | null;
+  section: Section;
   onDone: () => void;
 }) {
-  const [type, setType] = useState('help_needed');
+  // The section decides the post type, so a job can only be posted from Jobs.
+  const type = section.types[0];
   const [text, setText] = useState('');
   const [anon, setAnon] = useState(false);
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const [photoSource, setPhotoSource] = useState<'camera' | 'gallery' | null>(null);
+  const [jobTitle, setJobTitle] = useState('');
+  const [jobKind, setJobKind] = useState('full_time');
+  const [jobPay, setJobPay] = useState('');
+  const [jobApply, setJobApply] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
   const liveOnly = LIVE_ONLY.includes(type);
+  const isJob = type === 'opportunity';
 
   async function takePhoto() {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -98,11 +100,21 @@ export default function NewPost({
   async function submit() {
     const body = text.trim();
     if (!body) {
-      setMessage('Write what you saw or need.');
+      setMessage(isJob ? 'Describe the work, hours and place.' : 'Write what you saw or need.');
       return;
     }
+    if (isJob) {
+      if (jobTitle.trim().length < 3) {
+        setMessage('Add a job title (at least 3 characters).');
+        return;
+      }
+      if (!jobApply.trim()) {
+        setMessage('Say how to apply, without asking for money.');
+        return;
+      }
+    }
     if (liveOnly && photo && photoSource !== 'camera') {
-      setMessage('Emergency and civic posts need a photo taken now. Tap Take photo.');
+      setMessage('This section needs a photo taken now. Tap Take photo.');
       return;
     }
     setBusy(true);
@@ -119,7 +131,7 @@ export default function NewPost({
       let mediaPath: string | null = null;
       if (photo) mediaPath = await uploadPhoto(photo);
 
-      const { error } = await supabase.from('posts').insert({
+      const row: Record<string, any> = {
         author_id: userId,
         post_type: type,
         body,
@@ -127,13 +139,24 @@ export default function NewPost({
         area_label: areaLabel,
         is_anonymous: anon,
         media_path: mediaPath,
-      });
+      };
+      if (isJob) {
+        row.job_title = jobTitle.trim();
+        row.job_kind = jobKind;
+        row.job_pay = jobPay.trim() || null;
+        row.job_apply = jobApply.trim();
+      }
+
+      const { error } = await supabase.from('posts').insert(row);
       if (error) setMessage(error.message);
       else {
         setMessage('Submitted for review.');
         setText('');
         setPhoto(null);
         setPhotoSource(null);
+        setJobTitle('');
+        setJobPay('');
+        setJobApply('');
       }
     } catch (e: any) {
       setMessage(e?.message ?? 'Something went wrong.');
@@ -149,47 +172,85 @@ export default function NewPost({
     borderWidth: 1,
     borderColor: '#0B7A4B',
   };
+  const field = {
+    borderWidth: 1,
+    borderColor: '#DCE2DD',
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 16,
+  };
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 24, gap: 16, paddingTop: 60 }}>
-      <Text style={{ fontSize: 24, fontWeight: '700' }}>New post</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {TYPES.map((t) => (
-          <Pressable
-            key={t.key}
-            onPress={() => setType(t.key)}
-            style={{
-              paddingVertical: 8,
-              paddingHorizontal: 12,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: type === t.key ? '#0B7A4B' : '#DCE2DD',
-              backgroundColor: type === t.key ? '#0B7A4B' : '#fff',
-            }}
-          >
-            <Text style={{ color: type === t.key ? '#fff' : '#14201A' }}>{t.label}</Text>
-          </Pressable>
-        ))}
-      </View>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ padding: 24, gap: 16, paddingTop: 60 }}
+    >
+      <Text style={{ fontSize: 24, fontWeight: '700' }}>{section.newLabel}</Text>
       {type === 'emergency' ? (
         <Text style={{ color: '#B91C1C', fontWeight: '600' }}>
           If anyone is in danger, call 999 first.
         </Text>
       ) : null}
+
+      {isJob ? (
+        <View style={{ gap: 12 }}>
+          <TextInput
+            value={jobTitle}
+            onChangeText={setJobTitle}
+            placeholder="Job title, for example Shop assistant"
+            maxLength={80}
+            style={field}
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {Object.entries(JOB_KIND_LABEL).map(([key, label]) => (
+              <Pressable
+                key={key}
+                onPress={() => setJobKind(key)}
+                style={{
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  borderRadius: 999,
+                  backgroundColor: jobKind === key ? '#0B7A4B' : '#ECEEEC',
+                }}
+              >
+                <Text style={{ color: jobKind === key ? '#fff' : '#44514A', fontWeight: '600' }}>
+                  {label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput
+            value={jobPay}
+            onChangeText={setJobPay}
+            placeholder="Pay, for example 15,000 BDT a month, or Negotiable"
+            maxLength={60}
+            style={field}
+          />
+          <TextInput
+            value={jobApply}
+            onChangeText={setJobApply}
+            placeholder="How to apply: a phone number or a place to go"
+            maxLength={200}
+            style={field}
+          />
+          <View style={{ backgroundColor: '#FCE9DF', borderRadius: 12, padding: 12 }}>
+            <Text style={{ color: '#9A3412', fontWeight: '600' }}>
+              Never ask applicants for money. Posts that mention fees, deposits or payment apps are rejected.
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
       <TextInput
         value={text}
         onChangeText={setText}
-        placeholder="Describe what you saw. Do not name or accuse anyone."
+        placeholder={
+          isJob
+            ? 'Describe the work, hours and place.'
+            : 'Describe what you saw or need. Do not name or accuse anyone.'
+        }
         multiline
-        style={{
-          borderWidth: 1,
-          borderColor: '#DCE2DD',
-          borderRadius: 12,
-          padding: 12,
-          fontSize: 16,
-          minHeight: 120,
-          textAlignVertical: 'top',
-        }}
+        style={{ ...field, minHeight: 120, textAlignVertical: 'top' }}
       />
 
       {photo ? (
@@ -222,7 +283,7 @@ export default function NewPost({
       )}
       {liveOnly && !photo ? (
         <Text style={{ fontSize: 12, color: '#55625A' }}>
-          Photos for this type must be taken right now, so others can trust them.
+          Photos here must be taken right now, so others can trust them.
         </Text>
       ) : null}
 
